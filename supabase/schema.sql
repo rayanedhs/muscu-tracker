@@ -10,6 +10,11 @@ create table if not exists public.entries (
 
 create index if not exists entries_user_date_idx on public.entries (user_id, date);
 
+-- Accès de l'API pour les utilisateurs connectés (les règles ci-dessous
+-- limitent ensuite chacun à ses propres lignes).
+grant usage on schema public to authenticated;
+grant select, insert, update, delete on public.entries to authenticated;
+
 -- Chaque utilisateur ne voit et ne modifie que ses propres données.
 alter table public.entries enable row level security;
 
