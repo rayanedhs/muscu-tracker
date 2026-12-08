@@ -131,14 +131,16 @@
   // ---------- État ----------
   const state = { user: null, entries: [], view: "home", authTab: "login" };
 
-  const seances = (tab) => state.entries.filter((e) => e.kind === "seance" && e.data.tab === tab).sort(byDate).reverse();
+  let cache = new Map();
+  const memo = (key, fn) => { if (!cache.has(key)) cache.set(key, fn()); return cache.get(key); };
+  const seances = (tab) => memo("s:" + tab, () => state.entries.filter((e) => e.kind === "seance" && e.data.tab === tab).sort(byDate).reverse());
   const pesees = () => state.entries.filter((e) => e.kind === "poids").sort(byDate);
   const cardios = () => state.entries.filter((e) => e.kind === "cardio").sort(byDate).reverse();
 
   function exerciseHistory(tab, name) {
-    return seances(tab)
+    return memo("h:" + tab + ":" + name, () => seances(tab)
       .map((s) => ({ date: s.date, kg: num(s.data.values?.[name]) }))
-      .filter((h) => h.kg != null);
+      .filter((h) => h.kg != null));
   }
   function nextSeance() {
     const last = state.entries.filter((e) => e.kind === "seance" && ROTATION.includes(e.data.tab)).sort(byDate).pop();
@@ -155,8 +157,6 @@
     const root = document.documentElement.style;
     root.setProperty("--accent", t.c1);
     root.setProperty("--accent-2", t.c2);
-    $(".b1").style.background = t.c1;
-    $(".b2").style.background = t.c2;
   }
 
   // ---------- Graphiques SVG ----------
@@ -225,10 +225,11 @@
 
   function confetti() {
     const c = $("#confetti"), ctx = c.getContext("2d");
-    const dpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
     c.width = innerWidth * dpr; c.height = innerHeight * dpr; ctx.scale(dpr, dpr);
     const colors = ["#FBBF24", "#F97316", "#EC4899", "#8B5CF6", "#22D3EE", "#34D399"];
-    const parts = Array.from({ length: 160 }, () => ({
+    const parts = Array.from({ length: 110 }, () => ({
       x: innerWidth / 2, y: innerHeight * 0.35,
       vx: (Math.random() - 0.5) * 16, vy: Math.random() * -15 - 4,
       s: Math.random() * 7 + 4, r: Math.random() * Math.PI, vr: (Math.random() - 0.5) * 0.3,
@@ -236,21 +237,24 @@
     }));
     let frame = 0;
     (function tick() {
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       ctx.clearRect(0, 0, innerWidth, innerHeight);
       parts.forEach((p) => {
         p.vy += 0.42; p.vx *= 0.99; p.x += p.vx; p.y += p.vy; p.r += p.vr; p.life++;
-        ctx.save(); ctx.translate(p.x, p.y); ctx.rotate(p.r);
+        const cos = Math.cos(p.r), sin = Math.sin(p.r);
+        ctx.setTransform(cos * dpr, sin * dpr, -sin * dpr, cos * dpr, p.x * dpr, p.y * dpr);
         ctx.globalAlpha = Math.max(0, 1 - p.life / 150);
         ctx.fillStyle = p.c; ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2);
-        ctx.restore();
       });
-      if (++frame < 160) requestAnimationFrame(tick); else ctx.clearRect(0, 0, innerWidth, innerHeight);
+      ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.globalAlpha = 1;
+      if (++frame < 150) requestAnimationFrame(tick); else ctx.clearRect(0, 0, c.width, c.height);
     })();
   }
 
   function countUp(root) {
     $$("[data-count]", root).forEach((el) => {
       const target = Number(el.dataset.count), dec = Number(el.dataset.dec || 0);
+      if (!target) { el.textContent = "0"; return; }
       const start = performance.now(), dur = 1100;
       (function step(t) {
         const k = Math.min(1, (t - start) / dur), e = 1 - Math.pow(1 - k, 3);
@@ -270,25 +274,37 @@
     b.appendChild(span);
     setTimeout(() => span.remove(), 650);
   });
-  document.addEventListener("pointermove", (ev) => {
-    const c = ev.target.closest(".card");
-    if (!c) return;
-    const r = c.getBoundingClientRect();
-    c.style.setProperty("--mx", ev.clientX - r.left + "px");
-    c.style.setProperty("--my", ev.clientY - r.top + "px");
-  });
+  if (matchMedia("(hover: hover) and (pointer: fine)").matches) {
+    let pending = null;
+    document.addEventListener("pointermove", (ev) => {
+      if (pending) { pending = ev; return; }
+      pending = ev;
+      requestAnimationFrame(() => {
+        const e2 = pending; pending = null;
+        const c = e2.target.closest?.(".card");
+        if (!c) return;
+        const r = c.getBoundingClientRect();
+        c.style.setProperty("--mx", e2.clientX - r.left + "px");
+        c.style.setProperty("--my", e2.clientY - r.top + "px");
+      });
+    }, { passive: true });
+  }
+  document.addEventListener("visibilitychange", () => document.body.classList.toggle("paused", document.hidden));
 
   // ---------- Rendu ----------
   const app = $("#app");
 
+  let lastView = null;
   function render() {
-    if (!state.user) { $("#nav").classList.add("hidden"); setTheme("home"); return renderAuth(); }
+    cache = new Map();
+    if (!state.user) { $("#nav").classList.add("hidden"); $("#nav").dataset.current = ""; setTheme("home"); return renderAuth(); }
     setTheme(state.view);
     renderNav();
     const views = { home: renderHome, poids: renderPoids, cardio: renderCardio };
     app.innerHTML = `<div class="view">${(views[state.view] || renderSeance)(state.view)}</div>`;
     countUp(app);
-    window.scrollTo({ top: 0, behavior: "smooth" });
+    if (lastView !== state.view) window.scrollTo(0, 0);
+    lastView = state.view;
   }
 
   function topbar() {
@@ -305,6 +321,8 @@
   function renderNav() {
     const nav = $("#nav");
     nav.classList.remove("hidden");
+    if (nav.dataset.current === state.view) return;
+    nav.dataset.current = state.view;
     nav.innerHTML = Object.entries(VIEWS).map(([k, v]) =>
       `<button class="${state.view === k ? "active" : ""}" data-view="${k}" aria-label="${v.name}"><span class="e">${v.emoji}</span>${v.name}</button>`).join("");
   }
