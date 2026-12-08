@@ -99,7 +99,7 @@
     return {
       mode: "cloud",
       async signUp(email, pw) {
-        const { data, error } = await sb.auth.signUp({ email, password: pw });
+        const { data, error } = await sb.auth.signUp({ email, password: pw, options: { emailRedirectTo: location.origin + location.pathname } });
         if (error) throw new Error(error.message);
         if (!data.session) { const e = new Error("Compte créé ! Confirme ton e-mail, puis connecte-toi."); e.ok = true; throw e; }
         return data.user;
