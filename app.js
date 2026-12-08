@@ -514,21 +514,43 @@
   }
 
   // ---------- Fenêtres de saisie ----------
+  // Ferme la fenêtre ouverte : on attend la fin de l'animation de sortie avant de la
+  // retirer, puis on lance l'éventuelle mise à jour de la page (« after »), pour que
+  // le gros rendu ne tombe jamais pendant l'animation.
+  function closeModal(after) {
+    const root = $("#modal-root");
+    const overlay = $(".overlay", root);
+    if (!overlay || overlay.classList.contains("closing")) return;
+    overlay.classList.add("closing");
+    const sheet = $(".sheet", overlay);
+    let done = false;
+    const finish = () => {
+      if (done) return;
+      done = true;
+      root.innerHTML = "";
+      if (after) requestAnimationFrame(after);
+    };
+    sheet.addEventListener("animationend", finish, { once: true });
+    setTimeout(finish, 400);
+  }
+
   function openModal(html, onSubmit) {
     const root = $("#modal-root");
     root.innerHTML = `<div class="overlay"><div class="sheet" role="dialog" aria-modal="true"><div class="grabber"></div>${html}</div></div>`;
-    const overlay = $(".overlay", root);
-    const close = () => { overlay.classList.add("closing"); setTimeout(() => (root.innerHTML = ""), 300); };
-    overlay.addEventListener("click", (e) => { if (e.target === overlay || e.target.closest("[data-close]")) close(); });
+    const overlay = $(".overlay", root), sheet = $(".sheet", overlay);
+    overlay.addEventListener("click", (e) => { if (e.target === overlay || e.target.closest("[data-close]")) closeModal(); });
     const form = $("form", root);
     form.addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = $("button[type=submit]", form);
       btn.disabled = true;
-      try { await onSubmit(new FormData(form), form); close(); }
+      try { closeModal(await onSubmit(new FormData(form), form)); }
       catch (err) { toast(err.message || "Erreur, réessaie.", "⚠️"); btn.disabled = false; }
     });
-    setTimeout(() => $("input", root)?.focus(), 350);
+    // Focus seulement une fois la fenêtre en place, sans faire défiler la page.
+    sheet.addEventListener("animationend", () => {
+      if (matchMedia("(hover: hover)").matches) $("input", sheet)?.focus({ preventScroll: true });
+    }, { once: true });
   }
 
   function newSeance(tab) {
@@ -556,9 +578,11 @@
       if (!Object.keys(values).length) throw new Error("Saisis au moins une charge.");
       const row = await store.add("seance", date, { tab, values });
       state.entries.push(row);
-      state.view = tab; render();
-      if (beaten) { confetti(); toast(`${beaten} nouveau${beaten > 1 ? "x" : ""} record${beaten > 1 ? "s" : ""} !`, "🏆"); }
-      else toast("Séance enregistrée", "💪");
+      return () => {
+        state.view = tab; render();
+        if (beaten) { confetti(); toast(`${beaten} nouveau${beaten > 1 ? "x" : ""} record${beaten > 1 ? "s" : ""} !`, "🏆"); }
+        else toast("Séance enregistrée", "💪");
+      };
     });
   }
 
@@ -575,7 +599,8 @@
       const kg = num(fd.get("kg"));
       if (kg == null) throw new Error("Indique ton poids.");
       const row = await store.add("poids", fd.get("date") || today(), { kg, taille: num(fd.get("taille")) });
-      state.entries.push(row); state.view = "poids"; render(); toast("Pesée enregistrée", "⚖️");
+      state.entries.push(row);
+      return () => { state.view = "poids"; render(); toast("Pesée enregistrée", "⚖️"); };
     });
   }
 
@@ -599,7 +624,8 @@
       const row = await store.add("cardio", fd.get("date") || today(), {
         duree, endurance: num(fd.get("endurance")), fractionne: num(fd.get("fractionne")), ressenti, machines: String(fd.get("machines") || "").trim(),
       });
-      state.entries.push(row); state.view = "cardio"; render(); toast("Cardio enregistré", "❤️‍🔥");
+      state.entries.push(row);
+      return () => { state.view = "cardio"; render(); toast("Cardio enregistré", "❤️‍🔥"); };
     });
   }
 
@@ -612,7 +638,8 @@
         </div>
         <div class="two" style="margin-top:18px"><button type="button" class="btn ghost" data-close>Fermer</button><button class="btn" type="submit">Se déconnecter</button></div>
       </form>`, async () => {
-      await store.signOut(); state.user = null; state.entries = []; state.view = "home"; render();
+      await store.signOut(); state.user = null; state.entries = []; state.view = "home";
+      return render;
     });
     $("#import-file").addEventListener("change", async (e) => {
       const file = e.target.files[0];
@@ -625,8 +652,7 @@
           if (!["seance", "poids", "cardio"].includes(r.kind) || !/^\d{4}-\d{2}-\d{2}$/.test(r.date)) continue;
           state.entries.push(await store.add(r.kind, r.date, r.data || {})); n++;
         }
-        $(".overlay")?.classList.add("closing"); setTimeout(() => ($("#modal-root").innerHTML = ""), 300);
-        render(); toast(`${n} entrée${n > 1 ? "s" : ""} importée${n > 1 ? "s" : ""}`, "⬆️");
+        closeModal(() => { render(); toast(`${n} entrée${n > 1 ? "s" : ""} importée${n > 1 ? "s" : ""}`, "⬆️"); });
       } catch { toast("Fichier de sauvegarde invalide.", "⚠️"); }
     });
   }
@@ -683,7 +709,7 @@
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.key === "Escape" && $(".overlay")) { $(".overlay").classList.add("closing"); setTimeout(() => ($("#modal-root").innerHTML = ""), 300); }
+    if (e.key === "Escape") closeModal();
   });
 
   // ---------- Démarrage ----------

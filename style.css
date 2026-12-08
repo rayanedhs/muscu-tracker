@@ -18,6 +18,7 @@
 
 * { box-sizing: border-box; margin: 0; padding: 0; }
 html, body { min-height: 100%; }
+html { scrollbar-gutter: stable; }
 body {
   font-family: "Inter", system-ui, sans-serif;
   background: var(--bg);
@@ -281,24 +282,41 @@ input[type="date"].input { color-scheme: dark; }
 }
 
 /* ---------- Fenêtre modale ---------- */
+/* Fond et fenêtre ne s'animent que sur opacity et transform (calculés par la carte
+   graphique) ; l'ouverture et la fermeture ont chacune leur propre animation. */
 .overlay {
-  position: fixed; inset: 0; z-index: 40; background: rgba(3, 5, 10, .6);
-  display: flex; align-items: flex-end; justify-content: center; animation: fade .3s ease both;
+  position: fixed; inset: 0; z-index: 40; background: rgba(3, 5, 10, .62);
+  display: flex; align-items: flex-end; justify-content: center;
+  animation: overlayIn .28s ease-out both;
 }
 .sheet {
-  width: min(560px, 100%); max-height: 90vh; overflow-y: auto;
+  width: min(560px, 100%); max-height: 90vh; overflow-y: auto; overscroll-behavior: contain;
   background: #0E1220; border: 1px solid var(--border); border-bottom: 0;
   border-radius: 28px 28px 0 0; padding: 12px 22px 28px;
-  animation: sheetUp .5s var(--spring) both;
+  animation: sheetIn .42s cubic-bezier(.22, 1, .36, 1) both;
 }
+.overlay.closing { animation: overlayOut .24s ease-in both; pointer-events: none; }
+.closing .sheet { animation: sheetOut .24s cubic-bezier(.4, 0, 1, 1) both; }
+@keyframes overlayIn { from { opacity: 0; } to { opacity: 1; } }
+@keyframes overlayOut { from { opacity: 1; } to { opacity: 0; } }
+@keyframes sheetIn { from { transform: translate3d(0, 100%, 0); } to { transform: translate3d(0, 0, 0); } }
+@keyframes sheetOut { from { transform: translate3d(0, 0, 0); } to { transform: translate3d(0, 100%, 0); } }
+
+/* Sur ordinateur : fenêtre centrée qui glisse légèrement ; le fondu vient du fond
+   (.overlay), qui contient la fenêtre : un seul calque change d'opacité. */
 @media (min-width: 700px) {
   .overlay { align-items: center; }
-  .sheet { border-radius: 28px; border-bottom: 1px solid var(--border); }
+  .sheet { border-radius: 28px; border-bottom: 1px solid var(--border); animation-name: popIn; animation-duration: .34s; }
+  .closing .sheet { animation-name: popOut; animation-duration: .2s; }
 }
-@keyframes sheetUp { from { transform: translateY(100%); } to { transform: none; } }
-.closing .sheet { animation: sheetDown .3s var(--ease) forwards; }
-.closing { animation: fade .3s ease reverse forwards; }
-@keyframes sheetDown { to { transform: translateY(110%); } }
+@keyframes popIn {
+  from { transform: translate3d(0, 36px, 0); }
+  to { transform: translate3d(0, 0, 0); }
+}
+@keyframes popOut {
+  from { transform: translate3d(0, 0, 0); }
+  to { transform: translate3d(0, 20px, 0); }
+}
 .grabber { width: 42px; height: 5px; border-radius: 5px; background: var(--surface-2); margin: 0 auto 18px; }
 .sheet h2 { font-size: 24px; }
 .ex-input { display: grid; grid-template-columns: 1fr 120px; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--border); }
